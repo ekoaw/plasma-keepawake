@@ -776,3 +776,84 @@ rule's expr contains `ssh_active()`, plus `QQC2.ToolTip.text: root.
 sshHosts` on that same label, shown on hover via a `MouseArea` overlay -
 the same pattern the per-rule status icon already used for its own
 tooltip. Bumped to `0.4.1`.
+
+## Post-milestone: generic `ai-agent-thinking` signal + DeepSeek Harness integration
+
+Second AI coding agent to integrate, after Claude Code: DeepSeek Harness
+(`dsh`), a local Node-based agent CLI (`@deepseek-ai/dsh`) with its own
+plugin-bundle profile system (`~/.dsh/profiles/<name>/cordis.patch.yml`).
+It ships `@deepseek-ai/dsh-hooks-claude-code` — a bridge plugin that reads
+an existing Claude Code `hooks.json`/settings-style hook config and fires
+the *same* events (`PreToolUse`, `Stop`, ...) with the *same* payload
+shape (`session_id` etc. as JSON on the hook command's stdin) on dsh's own
+extension points. That meant the existing signal-file mechanism needed
+zero changes to support a second harness - only a hook config to point
+the bridge at (`~/.dsh/keepawake-hooks.json`, mounted via one `insert:` row
+in the `web` profile's `cordis.patch.yml`), verified by dumping the
+composed profile tree (`dsh --profile web --dump-config`) and confirming
+the bridge package resolves from the profile's `node_modules` fallback
+before touching anything live.
+
+Renamed the signal both harnesses write from `claude-thinking` to
+`ai-agent-thinking` - one shared signal for "some AI agent is working,"
+not one per harness - since the `.d` directory mechanism (built for
+*multiple concurrent producers of the same condition*, see milestone
+5's revision above) is exactly the right fit for *multiple different
+harnesses* asserting the same condition too, not just multiple sessions
+of one harness. Each harness prefixes its own `session_id`-named files
+(`claude-<id>`, `dsh-<id>`) so the two can never collide even if a
+session_id happened to coincide. Renamed the daemon-side example rule
+`claude-code-active` → `ai-agent-active` (`daemon/examples/config.json`)
+and the widget's counter property/D-Bus signal name (`claude*` →
+`agent*` throughout `main.qml`) to match - no daemon *logic* changed
+(`signal()`'s `.d`-directory/TTL mechanism is already fully generic over
+the signal name; only the specific name each side agrees to use did).
+
+Migrated this machine's live rule via the daemon's own D-Bus API rather
+than hand-editing the config file - `RenameRule` then `UpdateRule` on the
+already-running service, verified by re-reading `~/.config/plasma-
+keepawake/config.json` afterward - and moved this session's own live flag
+file into the new `ai-agent-thinking.d/` directory (`claude-<this
+session's id>`) before deleting the old `claude-thinking.d/`, so the
+inhibitor never dropped mid-migration. Confirmed via `SignalCount` on the
+live daemon before and after.
+
+### DeepSeek Harness integration
+
+Same shape as Claude Code's hook config (see above), pointed at by the
+bridge plugin's `configPath` instead of a settings file's `hooks` key
+directly:
+
+`~/.dsh/keepawake-hooks.json`:
+```json
+{
+  "PreToolUse": [{ "hooks": [{ "type": "command",
+    "command": "mkdir -p \"$HOME/.local/state/plasma-keepawake/signals/ai-agent-thinking.d\" && SID=$(jq -r '.session_id') && touch \"$HOME/.local/state/plasma-keepawake/signals/ai-agent-thinking.d/dsh-$SID\"" }] }],
+  "Stop": [{ "hooks": [{ "type": "command",
+    "command": "SID=$(jq -r '.session_id') && rm -f \"$HOME/.local/state/plasma-keepawake/signals/ai-agent-thinking.d/dsh-$SID\"" }] }]
+}
+```
+
+Mounted in `~/.dsh/profiles/web/cordis.patch.yml`'s `insert:` list:
+```yaml
+- id: hooks-claude-code
+  name: '@deepseek-ai/dsh-hooks-claude-code'
+  config:
+    configPath: /home/ekow/.dsh/keepawake-hooks.json
+```
+
+Same known limitation as Claude Code's integration: a `dsh` process that
+crashes instead of stopping cleanly leaves its `dsh-<session_id>` file
+behind, self-healing within the same 10-minute `MAX_AGE` window (or
+cleared immediately via the widget's **Clear stuck signals** button) -
+see milestone 8's revision above for why that TTL exists and why it's
+scoped to `.d` entries only.
+
+## Post-milestone: swap status icon colors (v0.4.3)
+
+Flipped `statusIconColor`'s two active-daemon colors: inhibited is now
+red, allowed is now green (the v0.2.0 attempt above had it the other way
+around - gray for allowed, green for inhibited). Daemon-unreachable moved
+from red to gray, so it stays visually distinct from "inhibited" now that
+red means that. Purely a color-mapping change in `main.qml`; no new
+logic, no daemon changes. Bumped to `0.4.3`.

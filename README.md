@@ -10,8 +10,8 @@ same mechanism `systemd-inhibit` and media players like cliamp itself use.
 Motivating cases (the ones it needs to handle on day one):
 
 - Don't sleep while **cliamp** (a music player) is actively playing (via MPRIS).
-- Don't sleep while **Claude Code** is actively working, signaled by a Claude
-  Code hook touching a flag file.
+- Don't sleep while an **AI coding agent** (Claude Code, DeepSeek Harness) is
+  actively working, signaled by a harness hook touching a flag file.
 - Don't sleep while an **SSH session** is connected to this machine.
 
 The rule model is intentionally general — those are just `expr` strings in
@@ -27,7 +27,7 @@ the config, not special-cased in the daemon.
   UPower ───────▶│  battery, signal-file        │    login1.Manager
   /proc ────────▶│                              │    .Inhibit()
   signal dir ───▶│  rule engine: rhai exprs     │    (holds the returned
-  (Claude Code    │  over provider functions     │     fd; drop to release)
+  (agent harness  │  over provider functions     │     fd; drop to release)
    hooks, etc.)   │                              │
                   │  own D-Bus service:          │
                   │  org.plasmakeepawake.Daemon1 │◀── queried/controlled by
@@ -89,9 +89,10 @@ If the widget looks unchanged after an update (check the small "widget
 vX.Y.Z" label at the bottom of its popup), remove it from the panel and
 re-add it fresh from **Add Widgets…**.
 
-**Claude Code integration** is a separate, optional manual step (it edits
-`~/.claude/settings.json`, outside anything the package touches) — see
-"Claude Code integration" in [`PLAN.md`](PLAN.md) for the exact hook
+**AI agent integration** (Claude Code, DeepSeek Harness) is a separate,
+optional manual step (it edits each harness' own hook config, outside
+anything the package touches) — see "Claude Code integration" and
+"DeepSeek Harness integration" in [`PLAN.md`](PLAN.md) for the exact hook
 config.
 
 <details>
@@ -140,9 +141,9 @@ expressions combine them with normal `&&` / `||` / `!`.
       "expr": "mpris_playing(\"cliamp\")"
     },
     {
-      "name": "claude-code-active",
+      "name": "ai-agent-active",
       "enabled": true,
-      "expr": "signal(\"claude-thinking\")"
+      "expr": "signal(\"ai-agent-thinking\")"
     },
     {
       "name": "media-but-not-on-battery",
@@ -170,33 +171,36 @@ lock.
 | `ssh_active()` | systemd-logind (system bus) | true iff any current session has `Service == "sshd"`; `false` if logind isn't reachable |
 | `signal(name)` | `$XDG_STATE_HOME/plasma-keepawake/signals/<name>` (a flag file) **or** `signals/<name>.d/` (a directory) | true if the flag file exists, or the `.d` directory has ≥1 file in it — see below |
 
-`signal()` is how Claude Code integration works, and it's why there are
-two forms. A single flag file is enough for one producer (any script or
-hook can assert/clear a condition by touching/removing a file). But two
-*concurrent* Claude Code sessions sharing one file is a real bug: whichever
+`signal()` is how AI agent integration works, and it's why there are two
+forms. A single flag file is enough for one producer (any script or hook
+can assert/clear a condition by touching/removing a file). But two
+*concurrent* agent sessions sharing one file is a real bug: whichever
 session finishes first removes the shared file, even if another session is
 still working. The `.d` directory form fixes that — each producer instance
-writes its own uniquely-named file (Claude Code's hooks use the session's
-`session_id`, delivered on the hook's stdin as JSON, not an env var) and
-removes only that one; the signal stays true as long as *any* file remains
-in the directory. See `PLAN.md`'s "Claude Code integration" section for
-the concrete hook config (needs `jq`) and how this was verified.
+writes its own uniquely-named file (each harness' hooks use the session's
+`session_id`, delivered on the hook's stdin as JSON, not an env var,
+prefixed by harness name so Claude Code and DeepSeek Harness entries never
+collide) and removes only that one; the signal stays true as long as *any*
+file remains in the directory. See `PLAN.md`'s "Claude Code integration"
+and "DeepSeek Harness integration" sections for the concrete hook config
+(needs `jq`) and how this was verified.
 
 A `.d` entry also self-heals if its producer crashes instead of exiting
-cleanly (so its own cleanup — e.g. Claude Code's `Stop` hook — never
-runs): an entry only counts while it's been touched within the last 10
-minutes, and `PreToolUse` already re-touches it on every tool call in a
-live session, so a crashed session's stuck flag stops counting on its own
+cleanly (so its own cleanup — e.g. a harness' `Stop` hook — never runs):
+an entry only counts while it's been touched within the last 10 minutes,
+and `PreToolUse` already re-touches it on every tool call in a live
+session, so a crashed session's stuck flag stops counting on its own
 within that window rather than blocking sleep forever. The widget's
 **Clear stuck signals** button does the same cleanup immediately instead
 of waiting — it only ever removes already-stale entries, never one a
 producer is still actively touching.
 
-The widget also shows how many concurrent Claude Code sessions currently
-hold `claude-thinking` as a "[N]" suffix on the name of whichever rule's
-expr references that signal (e.g. "claude-code-active [2]") — hidden when
-there's none. This one is specific to that signal name, not a generic
-per-rule counter, since it exists for that one integration's use case. The
+The widget also shows how many concurrent AI agent sessions (across every
+harness that writes it) currently hold `ai-agent-thinking` as a "[N]"
+suffix on the name of whichever rule's expr references that signal (e.g.
+"ai-agent-active [2]") — hidden when there's none. This one is specific
+to that signal name, not a generic per-rule counter, since it exists for
+that one integration's use case. The
 `ssh_active()` rule gets the same "[N]" treatment for concurrent SSH
 sessions, plus each session's remote host on hover (comma-joined, empty
 when there's none to show).
@@ -223,9 +227,10 @@ plugin ABI.
 All 8 planned milestones are done, and it's actually installed and
 running on this machine per the steps above, not just built — daemon
 active as a service holding a real inhibitor, widget on the real panel,
-Claude Code hooks wired in, all verified against live state rather than
-assumed. The widget itself is a status icon (gray while sleep is allowed,
-green while a rule is inhibiting it, red if the daemon isn't reachable) +
+AI agent hooks wired in for both Claude Code and DeepSeek Harness, all
+verified against live state rather than assumed. The widget itself is a
+status icon (green while sleep is allowed,
+red while a rule is inhibiting it, gray if the daemon isn't reachable) +
 rule list with toggles, add/edit/rename/remove rules, and a reload button,
 all reading and writing the daemon's live state (see "Architecture" above
 for why it shells out to `busctl --json=short` rather than using a
@@ -251,8 +256,8 @@ another reload, forever) — caught only once the daemon was actually
 deployed and edited for real, not during any earlier scripted test. Fixed
 and verified against the live service. See [`PLAN.md`](PLAN.md) for that
 story in full, the rest of the milestone history, open decisions, and a
-known limitation around an unclean Claude Code exit leaving the signal
-flag stuck.
+known limitation around an unclean agent-harness exit leaving the signal
+flag stuck (self-healed within 10 minutes either way — see above).
 
 ## License
 

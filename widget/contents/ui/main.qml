@@ -33,19 +33,20 @@ PlasmoidItem {
     property string actionError: ""
     property string infoMessage: ""
 
-    // How many concurrent Claude Code sessions currently hold the
-    // "claude-thinking" signal - deliberately specific to that one signal
-    // name (not a generic per-rule count) rather than a whole extra layer
-    // of generality for a UI element only this integration needs; see
-    // README's "Motivating cases" for why cliamp/Claude Code get this kind
-    // of first-class treatment while the rule model stays general.
-    readonly property string claudeSignalName: "claude-thinking"
-    readonly property string claudeCountCmd: daemonCall("SignalCount", "s", [shellQuote(claudeSignalName)])
-    property int claudeSessionCount: 0
+    // How many AI coding-agent sessions currently hold the
+    // "ai-agent-thinking" signal, across every harness that writes it
+    // (Claude Code and DeepSeek Harness today) - one shared signal rather
+    // than one per harness, so a single rule covers "some agent is
+    // working" and the count is the total. Still one specific signal name
+    // rather than a generic per-rule count: a UI element only this kind of
+    // integration needs, and the rule model itself stays general.
+    readonly property string agentSignalName: "ai-agent-thinking"
+    readonly property string agentCountCmd: daemonCall("SignalCount", "s", [shellQuote(agentSignalName)])
+    property int agentSessionCount: 0
 
     // How many SSH sessions are currently connected, and their remote
     // hosts (comma-joined) for a tooltip - same "specific to this one
-    // integration, not a generic per-rule count" reasoning as Claude's
+    // integration, not a generic per-rule count" reasoning as the agent
     // counter above.
     readonly property string sshExprMarker: "ssh_active()"
     readonly property string sshStatusCmd: daemonCall("SshStatus", "", [])
@@ -70,9 +71,12 @@ PlasmoidItem {
     // plasmoidviewer). Sticking to a normal, generically-reused action
     // icon instead, recolored via isMask.
     readonly property string statusIconSource: "system-suspend-symbolic"
+    // Red = inhibited (sleep blocked, the attention-worthy state), green =
+    // allowed (sleep can happen, all clear), gray = daemon unreachable
+    // (a neutral "no data" state, distinct from either sleep state).
     readonly property color statusIconColor: !daemonRunning
-        ? Kirigami.Theme.negativeTextColor
-        : (inhibiting ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.disabledTextColor)
+        ? Kirigami.Theme.disabledTextColor
+        : (inhibiting ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.positiveTextColor)
 
     P5Support.DataSource {
         id: exec
@@ -88,8 +92,8 @@ PlasmoidItem {
                 root.applyStatus(exitCode === 0, stdout)
                 return
             }
-            if (sourceName === root.claudeCountCmd) {
-                root.applyClaudeCount(exitCode === 0, stdout)
+            if (sourceName === root.agentCountCmd) {
+                root.applyAgentCount(exitCode === 0, stdout)
                 return
             }
             if (sourceName === root.sshStatusCmd) {
@@ -114,7 +118,7 @@ PlasmoidItem {
 
     function refresh() {
         exec.run(statusCmd)
-        exec.run(claudeCountCmd)
+        exec.run(agentCountCmd)
         exec.run(sshStatusCmd)
     }
 
@@ -164,17 +168,17 @@ PlasmoidItem {
         }
     }
 
-    function applyClaudeCount(ok, stdout) {
+    function applyAgentCount(ok, stdout) {
         if (!ok) {
-            claudeSessionCount = 0
+            agentSessionCount = 0
             return
         }
         try {
             // busctl --json=short wraps even a single scalar return value
             // in an array: {"type":"u","data":[1]}, not {"data":1}.
-            claudeSessionCount = JSON.parse(stdout)["data"][0]
+            agentSessionCount = JSON.parse(stdout)["data"][0]
         } catch (e) {
-            claudeSessionCount = 0
+            agentSessionCount = 0
         }
     }
 
@@ -365,14 +369,14 @@ PlasmoidItem {
                         readonly property bool isSshRule: ruleDelegate.modelData.expr.indexOf(root.sshExprMarker) !== -1
                         Layout.fillWidth: true
                         // "[N]" appended for a rule whose expr references
-                        // the claude-thinking signal or ssh_active(),
+                        // the ai-agent-thinking signal or ssh_active(),
                         // while N (currently active sessions) is nonzero -
                         // not a generic per-rule count, just those two
                         // integrations' own counters.
                         text: ruleDelegate.modelData.name
-                            + (ruleDelegate.modelData.expr.indexOf(root.claudeSignalName) !== -1
-                                    && root.claudeSessionCount > 0
-                                ? " [" + root.claudeSessionCount + "]"
+                            + (ruleDelegate.modelData.expr.indexOf(root.agentSignalName) !== -1
+                                    && root.agentSessionCount > 0
+                                ? " [" + root.agentSessionCount + "]"
                                 : "")
                             + (isSshRule && root.sshSessionCount > 0
                                 ? " [" + root.sshSessionCount + "]"
@@ -504,7 +508,7 @@ PlasmoidItem {
             horizontalAlignment: Text.AlignRight
             opacity: 0.5
             font.pointSize: Kirigami.Theme.smallFont.pointSize
-            text: "widget v0.4.1"
+            text: "widget v0.4.3"
         }
 
         ColumnLayout {

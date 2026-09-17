@@ -44,8 +44,8 @@ fn is_fresh(path: &Path) -> bool {
 /// keyed by its own session/process id) instead of sharing one. Without
 /// it, two concurrent producers racing on a single shared file means
 /// whichever one finishes first clears the flag for the other that's still
-/// active (this bit the Claude Code integration: two Claude Code sessions
-/// share one `claude-thinking` signal, and the `Stop` hook of whichever
+/// active (this bit the AI-agent integration: every agent session shares
+/// one `ai-agent-thinking` signal, and the `Stop` hook of whichever
 /// session ends first would clear it even if another session was still
 /// working — see PLAN.md and README.md).
 ///
@@ -54,8 +54,8 @@ fn is_fresh(path: &Path) -> bool {
 /// exiting cleanly never runs its own cleanup, and would otherwise leave
 /// that entry - and therefore the signal, and therefore the inhibitor -
 /// stuck forever. `.d` producers are expected to keep re-touching their
-/// own file while they're still active (Claude Code's `PreToolUse` hook
-/// already does, once per tool call); an entry that's stopped being
+/// own file while they're still active (an agent harness' `PreToolUse`
+/// hook already does, once per tool call); an entry that's stopped being
 /// touched is treated as abandoned once `MAX_AGE` passes, so the signal
 /// self-heals within a bounded time instead of needing a manual cleanup.
 pub fn is_set(name: &str) -> bool {

@@ -7,9 +7,9 @@
       "expr": "mpris_playing(\"cliamp\")"
     },
     {
-      "name": "claude-code-active",
+      "name": "ai-agent-active",
       "enabled": true,
-      "expr": "signal(\"claude-thinking\")"
+      "expr": "signal(\"ai-agent-thinking\")"
     },
     {
       "name": "ssh-session-active",

@@ -1,3 +1,4 @@
+mod audio;
 mod dbus;
 mod mpris;
 mod power;
@@ -15,6 +16,7 @@ use rhai::Engine;
 /// every evaluation — the function names and behavior stay the same either
 /// way.
 pub fn register_all(engine: &mut Engine) {
+    engine.register_fn("audio_capture_active", audio::capture_active);
     engine.register_fn("mpris_playing", mpris::playing);
     engine.register_fn("on_battery", power::on_battery);
     engine.register_fn("on_ac", || !power::on_battery());

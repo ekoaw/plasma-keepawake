@@ -857,3 +857,32 @@ around - gray for allowed, green for inhibited). Daemon-unreachable moved
 from red to gray, so it stays visually distinct from "inhibited" now that
 red means that. Purely a color-mapping change in `main.qml`; no new
 logic, no daemon changes. Bumped to `0.4.3`.
+
+## Post-milestone: audio capture provider / Discord voice (v0.5.0)
+
+Asked for: don't sleep while connected to a Discord voice channel. Added
+as a generic primitive, `audio_capture_active(app)` (`providers/audio.rs`),
+not a Discord special case: true iff `app` has an open, uncorked
+PipeWire/PulseAudio source-output, matched exactly against
+`application.process.binary` or `application.name`. Discord appears only
+in the rule (`audio_capture_active("Discord")`).
+
+Why a mic stream: Discord's own RPC socket can report the current voice
+channel, but only with the `rpc` OAuth scope, which Discord grants only to
+approved apps. `process_running("Discord")` is true whenever the client is
+open. The native client opens a `WEBRTC VoiceEngine` capture stream
+(`binary = "Discord"`) on joining voice. Verified on this machine with
+`pactl -f json list source-outputs` that the stream appears in voice and
+disappears on leaving. Then verified end to end with `--check` against a
+scratch config while in voice (`true`).
+
+Shells out to `timeout 2 pactl -f json list source-outputs` rather than
+linking libpipewire/libpulse for one list read; `timeout` bounds a wedged
+audio server. Any failure is `false`, like the other providers. The JSON
+matching is a pure function, unit-tested against the real stream shape.
+
+Not verified: whether self-deafen closes the stream (self-mute appears to
+keep it open), and other clients (Vesktop, browser Discord), whose binary
+name differs - use their own `application.process.binary` in the rule.
+Added `discord-voice` to `examples/config.json` only; existing configs are
+untouched as usual. Bumped to `0.5.0` (new provider primitive).

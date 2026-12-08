@@ -17,6 +17,11 @@
       "expr": "ssh_active()"
     },
     {
+      "name": "discord-voice",
+      "enabled": true,
+      "expr": "audio_capture_active(\"Discord\")"
+    },
+    {
       "name": "media-but-not-on-battery",
       "enabled": false,
       "expr": "mpris_playing(\"cliamp\") && !on_battery()"

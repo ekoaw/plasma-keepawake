@@ -8,12 +8,13 @@
 # sha256sums and drop the $startdir/.. references below.
 
 pkgname=plasma-keepawake
-pkgver=0.4.3
+pkgver=0.5.0
 pkgrel=1
 pkgdesc="Rule-driven sleep inhibitor for KDE Plasma (daemon + widget)"
 arch=('x86_64')
 license=('GPL-3.0-or-later')
 depends=('systemd' 'plasma-workspace')
+optdepends=('libpulse: pactl, for audio_capture_active()')
 makedepends=('cargo')
 source=()
 sha256sums=()

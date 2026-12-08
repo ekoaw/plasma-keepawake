@@ -13,6 +13,7 @@ Motivating cases (the ones it needs to handle on day one):
 - Don't sleep while an **AI coding agent** (Claude Code, DeepSeek Harness) is
   actively working, signaled by a harness hook touching a flag file.
 - Don't sleep while an **SSH session** is connected to this machine.
+- Don't sleep while in a **Discord voice channel** (via its mic stream).
 
 The rule model is intentionally general — those are just `expr` strings in
 the config, not special-cased in the daemon.
@@ -169,6 +170,7 @@ lock.
 | `process_running(pattern)` | `/proc` scan | polled, no kernel event exists for arbitrary process start |
 | `on_battery()` / `on_ac()` | UPower (system bus) | queried on demand; `false`/AC assumed if UPower isn't running |
 | `ssh_active()` | systemd-logind (system bus) | true iff any current session has `Service == "sshd"`; `false` if logind isn't reachable |
+| `audio_capture_active(app)` | PipeWire/PulseAudio (`pactl -f json list source-outputs`) | true iff `app` has an open, uncorked mic/capture stream; exact match on `application.process.binary` or `application.name`. `audio_capture_active("Discord")` is true only while in a Discord voice channel |
 | `signal(name)` | `$XDG_STATE_HOME/plasma-keepawake/signals/<name>` (a flag file) **or** `signals/<name>.d/` (a directory) | true if the flag file exists, or the `.d` directory has ≥1 file in it — see below |
 
 `signal()` is how AI agent integration works, and it's why there are two

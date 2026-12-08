@@ -886,3 +886,20 @@ keep it open), and other clients (Vesktop, browser Discord), whose binary
 name differs - use their own `application.process.binary` in the rule.
 Added `discord-voice` to `examples/config.json` only; existing configs are
 untouched as usual. Bumped to `0.5.0` (new provider primitive).
+
+## Post-milestone: keep the inhibitor's reason current (v0.5.1)
+
+`Inhibitor::reconcile` only acted on held/not-held transitions, so the
+reason string passed to logind's `Inhibit()` was frozen at whichever
+rules were active when the lock was first taken. Found after adding
+`discord-voice`: the daemon's `Reason` property said
+`"ai-agent-active, discord-voice"` while `systemd-inhibit --list` still
+said `ai-agent-active`. Inhibition itself was correct; only the label was
+stale.
+
+Now the inhibitor remembers the reason it holds and, when the active set
+changes while still inhibiting, acquires a new lock with the new reason
+before dropping the old one (assigning the new fd drops the old), so
+there's no window where sleep is allowed. If the re-acquire fails, the
+old lock is kept. The daemon logs `inhibiting sleep: <reason>` on reason
+changes too, not only on acquire.

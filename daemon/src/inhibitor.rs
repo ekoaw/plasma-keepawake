@@ -14,7 +14,7 @@ use std::os::fd::OwnedFd;
 use zbus::blocking::{Connection, Proxy};
 
 pub struct Inhibitor {
-    held: Option<OwnedFd>,
+    held: Option<(OwnedFd, String)>,
 }
 
 impl Inhibitor {
@@ -24,24 +24,25 @@ impl Inhibitor {
 
     /// Acquires the inhibitor if `should_inhibit` and we don't hold one yet,
     /// or releases it if we hold one and `should_inhibit` is now false.
-    /// Returns whether the held/released state actually changed, so the
-    /// caller can log a transition instead of on every poll.
+    /// While held, a changed `reason` re-acquires so `systemd-inhibit --list`
+    /// stays accurate: the new lock is taken before the old one is dropped,
+    /// so sleep is never briefly allowed. Returns whether the held state or
+    /// its reason actually changed, so the caller can log a transition
+    /// instead of on every poll.
     pub fn reconcile(&mut self, should_inhibit: bool, reason: &str) -> bool {
-        match (self.held.is_some(), should_inhibit) {
-            (false, true) => {
-                match acquire(reason) {
-                    Some(fd) => {
-                        self.held = Some(fd);
-                        true
-                    }
-                    None => false, // logind unreachable; stay uninhibited rather than panic
-                }
-            }
-            (true, false) => {
-                self.held = None; // Drop closes the fd -> releases the inhibitor
+        if !should_inhibit {
+            // Drop closes the fd -> releases the inhibitor
+            return self.held.take().is_some();
+        }
+        if self.held.as_ref().is_some_and(|(_, r)| r == reason) {
+            return false;
+        }
+        match acquire(reason) {
+            Some(fd) => {
+                self.held = Some((fd, reason.to_string())); // replaces (and so releases) any old lock
                 true
             }
-            _ => false,
+            None => false, // logind unreachable; keep whatever we hold rather than panic
         }
     }
 }

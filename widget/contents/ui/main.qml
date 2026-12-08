@@ -508,7 +508,7 @@ PlasmoidItem {
             horizontalAlignment: Text.AlignRight
             opacity: 0.5
             font.pointSize: Kirigami.Theme.smallFont.pointSize
-            text: "widget v0.5.0"
+            text: "widget v0.5.1"
         }
 
         ColumnLayout {
